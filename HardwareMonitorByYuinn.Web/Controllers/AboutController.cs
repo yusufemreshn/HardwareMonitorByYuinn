@@ -14,7 +14,11 @@ public sealed class AboutController : Controller
         _localizer = localizer;
     }
 
-    public IActionResult Index() => View();
+    public IActionResult Index()
+    {
+        ViewData["AppVersion"] = typeof(AboutController).Assembly.GetName().Version?.ToString(3);
+        return View();
+    }
 
     public IActionResult PawnIo() => View();
 

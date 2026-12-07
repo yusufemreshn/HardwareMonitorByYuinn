@@ -186,7 +186,14 @@ internal sealed class ShellForm : Form
 
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
-        if (!_allowExit && DesktopShellSettings.GetCloseBehavior() == DesktopShellSettings.MinimizeToTray)
+        // Sistem kapanışı/oturum kapatma sırasında WM_QUERYENDSESSION bu olaya
+        // CloseReason.WindowsShutDown olarak gelir; bunu da kullanıcı X'ine basmış gibi
+        // iptal edip gizlersek Windows "uygulama kapatmayı engelliyor" diyaloğu gösterir
+        // (süreç WM_QUERYENDSESSION'a hiç izin vermemiş olur). Tepsiye küçültme yalnızca
+        // gerçek kullanıcı kapatmasında (CloseReason.UserClosing) uygulanmalı.
+        if (!_allowExit
+            && e.CloseReason == CloseReason.UserClosing
+            && DesktopShellSettings.GetCloseBehavior() == DesktopShellSettings.MinimizeToTray)
         {
             e.Cancel = true;
             Hide();
