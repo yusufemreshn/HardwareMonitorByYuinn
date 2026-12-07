@@ -1,0 +1,9 @@
+<Project>
+  <!-- Yayınlanan dosyalara derleme makinesindeki klasör yolu (dolayısıyla Windows kullanıcı adı)
+       gömülmesin: Release derlemesinde .pdb üretilmez ve kaynak yolları /_/ olarak yazılır. -->
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <DebugType>none</DebugType>
+    <DebugSymbols>false</DebugSymbols>
+    <PathMap>$(MSBuildThisFileDirectory)=/_/</PathMap>
+  </PropertyGroup>
+</Project>
