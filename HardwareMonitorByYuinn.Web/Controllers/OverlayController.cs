@@ -37,6 +37,8 @@ public sealed class OverlayController : Controller
             backgroundOpacity = s.BackgroundOpacity,
             labelColor = ToHex(s.LabelColor),
             valueColor = ToHex(s.ValueColor),
+            monitor = s.Monitor,
+            monitors = ListMonitors(s.Monitor),
         });
     }
 
@@ -53,8 +55,16 @@ public sealed class OverlayController : Controller
         string backgroundColor,
         int backgroundOpacity,
         string labelColor,
-        string valueColor)
+        string valueColor,
+        string? monitor)
     {
+        // "Birincil ekran" boş dize olarak gönderilir; model binder bunu null yapar.
+        string parsedMonitor = monitor ?? OverlayPlacement.PrimaryMonitor;
+        if (!OverlayPlacement.IsValidMonitorSetting(parsedMonitor))
+        {
+            return BadRequest(new { error = _localizer["Geçersiz değer."].Value });
+        }
+
         if (!Enum.TryParse(corner, out OverlayCorner parsedCorner))
         {
             return BadRequest(new { error = _localizer["Geçersiz değer."].Value });
@@ -104,10 +114,41 @@ public sealed class OverlayController : Controller
             parsedBackgroundColor,
             Math.Clamp(backgroundOpacity, 0, 100),
             parsedLabelColor,
-            parsedValueColor);
+            parsedValueColor,
+            parsedMonitor);
 
         OverlaySettingsStore.Save(settings);
         return Ok(new { success = true });
+    }
+
+    // Windows aygıt adındaki numara (DISPLAY5 gibi) Ayarlar'da görülen ekran numarasıyla eşleşmez;
+    // etikette soldan sağa sıra numarası ve çözünürlük gösterilir.
+    private List<object> ListMonitors(string selected)
+    {
+        Screen[] screens = [.. Screen.AllScreens.OrderBy(s => s.Bounds.Left).ThenBy(s => s.Bounds.Top)];
+        List<OverlayMonitor> layout = [.. screens.Select(s => new OverlayMonitor(s.DeviceName, s.Bounds, s.WorkingArea, s.Primary))];
+        List<object> monitors = [];
+        for (int i = 0; i < screens.Length; i++)
+        {
+            Screen screen = screens[i];
+            string label = $"{_localizer["Ekran {0}", i + 1].Value} — {screen.Bounds.Width}×{screen.Bounds.Height}";
+            if (screen.Primary)
+            {
+                label += $" ({_localizer["birincil"].Value})";
+            }
+
+            // primary/hasRightNeighbor: Ayarlar önizlemesi serbest konumda gerçek panelle aynı sağ sınırı kullansın.
+            monitors.Add(new { id = screen.DeviceName, label, primary = screen.Primary, hasRightNeighbor = OverlayPlacement.HasRightNeighbor(layout[i], layout) });
+        }
+
+        // Kayıtlı ekran şu an bağlı değilse listede tutulur; yoksa Kaydet'e basmak seçimi silerdi.
+        if (selected is not (OverlayPlacement.PrimaryMonitor or OverlayPlacement.AutoMonitor)
+            && screens.All(s => s.DeviceName != selected))
+        {
+            monitors.Add(new { id = selected, label = _localizer["Kayıtlı ekran (bağlı değil)"].Value, primary = false, hasRightNeighbor = false });
+        }
+
+        return monitors;
     }
 
     private static string ToHex(Color c) => $"#{c.R:X2}{c.G:X2}{c.B:X2}";

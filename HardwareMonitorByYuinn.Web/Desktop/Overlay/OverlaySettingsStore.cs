@@ -47,7 +47,10 @@ internal static class OverlaySettingsStore
         Color labelColor = ParseColor(key.GetValue("LabelColor") as string) ?? d.LabelColor;
         Color valueColor = ParseColor(key.GetValue("ValueColor") as string) ?? d.ValueColor;
 
-        return new OverlaySettings(enabled, layout, corner, offsetX, offsetY, fontSize, onlyDuringGame, backgroundColor, backgroundOpacity, labelColor, valueColor);
+        string monitorRaw = key.GetValue("Monitor") as string ?? d.Monitor;
+        string monitor = OverlayPlacement.IsValidMonitorSetting(monitorRaw) ? monitorRaw : d.Monitor;
+
+        return new OverlaySettings(enabled, layout, corner, offsetX, offsetY, fontSize, onlyDuringGame, backgroundColor, backgroundOpacity, labelColor, valueColor, monitor);
     }
 
     internal static void Save(OverlaySettings settings)
@@ -66,6 +69,7 @@ internal static class OverlaySettingsStore
         key.SetValue("BackgroundColor", ToHex(settings.BackgroundColor), RegistryValueKind.String);
         key.SetValue("LabelColor", ToHex(settings.LabelColor), RegistryValueKind.String);
         key.SetValue("ValueColor", ToHex(settings.ValueColor), RegistryValueKind.String);
+        key.SetValue("Monitor", settings.Monitor, RegistryValueKind.String);
     }
 
     private static bool ReadBool(RegistryKey key, string name, bool defaultValue) =>

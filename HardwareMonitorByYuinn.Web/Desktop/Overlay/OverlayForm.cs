@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Drawing.Text;
@@ -9,7 +10,7 @@ namespace HardwareMonitorByYuinn.Web.Desktop.Overlay;
 
 /// <summary>
 /// Oyun içinde çalışacak izleme paneli: çerçevesiz, tıklamaları oyuna geçiren (click-through),
-/// her zaman üstte, köşeye sabitlenmiş küçük bir pencere. Grafik API hook'u / süreç enjeksiyonu
+/// her zaman üstte, seçilen monitörde köşeye (ya da serbest konuma) sabitlenmiş küçük bir pencere. Grafik API hook'u / süreç enjeksiyonu
 /// YOK (anti-cheat ban riski taşıyan RTSS/Afterburner tarzı yaklaşım bilerek kullanılmadı) —
 /// Rainmeter/HWiNFO'nun "her zaman üstte panel"iyle aynı kategoride, düz bir masaüstü penceresi.
 /// Bu yüzden gerçek tam-ekran-özel (exclusive fullscreen) modda görünmez; bu bilinen bir sınırlama.
@@ -25,6 +26,11 @@ internal sealed class OverlayForm : Form
 {
     private const int HotkeyId = 0xA17;
     private const int WmHotkey = 0x0312;
+    private const int WmDpiChanged = 0x02E0;
+    private const int GwlStyle = -16;
+    private const int WsCaption = 0x00C00000;
+    private const int WsMaximize = 0x01000000;
+    private const uint MonitorDefaultToNearest = 2;
     private const uint ModControl = 0x0002;
     private const uint ModAlt = 0x0001;
     private const uint VkO = 0x4F;
@@ -110,6 +116,39 @@ internal sealed class OverlayForm : Form
     [DllImport("user32.dll")]
     private static extern bool SetWindowPos(nint hWnd, nint hWndInsertAfter, int x, int y, int cx, int cy, uint uFlags);
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Win32Rect
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern nint GetForegroundWindow();
+
+    [DllImport("user32.dll")]
+    private static extern bool IsWindowVisible(nint hWnd);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsIconic(nint hWnd);
+
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(nint hWnd, out int processId);
+
+    [DllImport("user32.dll")]
+    private static extern bool GetWindowRect(nint hWnd, out Win32Rect rect);
+
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongW")]
+    private static extern int GetWindowLong(nint hWnd, int index);
+
+    [DllImport("user32.dll")]
+    private static extern nint MonitorFromRect(ref Win32Rect rect, uint flags);
+
+    [DllImport("shcore.dll")]
+    private static extern int GetDpiForMonitor(nint hMonitor, int dpiType, out uint dpiX, out uint dpiY);
+
     private static readonly nint HwndTopmost = new(-1);
     private const uint SwpNoMove = 0x0002;
     private const uint SwpNoSize = 0x0001;
@@ -130,6 +169,11 @@ internal sealed class OverlayForm : Form
     private float _lineHeight;
     private float _maxRowWidth;
     private Size _contentSize;
+    private Point _targetLocation;
+    private OverlayMonitor _monitor;
+    private List<OverlayMonitor> _monitors = [];
+    private int _dpi = 96;
+    private readonly OverlayGameMonitorTracker _gameMonitor = new(StillHoldsFullscreen);
     private bool _hotkeyRegistered;
 
     /// <summary>
@@ -148,14 +192,14 @@ internal sealed class OverlayForm : Form
         ShowInTaskbar = false;
         TopMost = true;
         StartPosition = FormStartPosition.Manual;
+        // Boyut ve DPI ölçeği tamamen elle hesaplanıyor (bkz. RebuildLayout).
+        AutoScaleMode = AutoScaleMode.None;
 
         // Handle'ı burada zorla oluştur (Show() çağrılmasını BEKLEMEDEN): Enabled=false ile
         // başlayan bir kurulumda overlay hiç Show() edilmeyebilir, ama Ctrl+Alt+O kısayolunun ilk
         // basıştan itibaren çalışması için OnHandleCreated'daki RegisterHotKey'in en baştan
         // tetiklenmiş olması gerekiyor — görünürlük durumuna bağlı değil.
         _ = Handle;
-
-        RebuildLayout();
 
         _timer = new System.Windows.Forms.Timer { Interval = 1000 };
         _timer.Tick += (_, _) => Tick();
@@ -202,6 +246,14 @@ internal sealed class OverlayForm : Form
 
     protected override void WndProc(ref Message m)
     {
+        // Farklı ölçekli bir monitöre taşınınca WinForms pencereyi kendisi yeniden boyutlandırırdı;
+        // bu, elle çizilen katmanlı pencereyle çakışır. Ölçekleme Tick/RebuildLayout'ta yapılıyor.
+        if (m.Msg == WmDpiChanged)
+        {
+            m.Result = nint.Zero;
+            return;
+        }
+
         if (m.Msg == WmHotkey && m.WParam.ToInt32() == HotkeyId)
         {
             bool nowVisible = !Visible;
@@ -220,7 +272,8 @@ internal sealed class OverlayForm : Form
             || fresh.OffsetXPercent != _settings.OffsetXPercent
             || fresh.OffsetYPercent != _settings.OffsetYPercent
             || fresh.FontSize != _settings.FontSize
-            || fresh.Layout != _settings.Layout;
+            || fresh.Layout != _settings.Layout
+            || fresh.Monitor != _settings.Monitor;
         bool paintSettingsChanged = fresh.BackgroundColor != _settings.BackgroundColor
             || fresh.BackgroundOpacity != _settings.BackgroundOpacity
             || fresh.LabelColor != _settings.LabelColor
@@ -231,17 +284,36 @@ internal sealed class OverlayForm : Form
             _manualOverride = null;
         }
 
+        if (fresh.Layout != _settings.Layout)
+        {
+            _layoutRows = OverlayLayoutFormat.Parse(fresh.Layout);
+        }
+
         _settings = fresh;
+
+        HardwareSnapshot? snapshot = _store.GetLatestSnapshot();
+
+        // Satır metinleri yeniden yerleşimden ÖNCE güncellenir; RebuildLayout sonunda bunları çizer.
+        List<List<(string Label, string Value)>> newRowTexts = BuildRowTexts(snapshot, _layoutRows);
+        bool contentChanged = !RowTextsEqual(newRowTexts, _rowTexts);
+        _rowTexts = newRowTexts;
+
+        TrackGameMonitor(snapshot?.Fps?.SourceProcessName);
+
+        // Monitör takma/çıkarma, çözünürlük, döndürme, görev çubuğu ve ölçek değişiklikleri için ayrı
+        // olay dinlemek yerine hedef her turda yeniden hesaplanıp öncekiyle karşılaştırılıyor.
+        List<OverlayMonitor> monitors = Screen.AllScreens.Select(ToMonitor).ToList();
+        OverlayMonitor target = OverlayPlacement.Resolve(_settings.Monitor, monitors, _gameMonitor.DeviceName);
+        int dpi = GetDpi(target.Bounds);
+        geometryChanged |= target != _monitor || dpi != _dpi || !monitors.SequenceEqual(_monitors);
+        _monitor = target;
+        _monitors = monitors;
+        _dpi = dpi;
 
         if (geometryChanged)
         {
             RebuildLayout(); // bu zaten sonunda Render() çağırıyor
         }
-
-        HardwareSnapshot? snapshot = _store.GetLatestSnapshot();
-        List<List<(string Label, string Value)>> newRowTexts = BuildRowTexts(snapshot, _layoutRows);
-        bool contentChanged = !RowTextsEqual(newRowTexts, _rowTexts);
-        _rowTexts = newRowTexts;
 
         bool isGameActive = snapshot?.Fps?.SourceProcessName is not null;
         bool shouldBeVisible = _settings.Enabled
@@ -252,7 +324,15 @@ internal sealed class OverlayForm : Form
             Visible = shouldBeVisible;
         }
 
-        if (!geometryChanged && (paintSettingsChanged || contentChanged))
+        // Windows pencereyi kendisi taşımış/boyutlandırmış olabilir (ör. monitör uykudan dönünce).
+        bool displaced = Location != _targetLocation || Size != _contentSize;
+        if (displaced)
+        {
+            Size = _contentSize;
+            Location = _targetLocation;
+        }
+
+        if (!geometryChanged && (paintSettingsChanged || contentChanged || displaced))
         {
             Render();
         }
@@ -269,14 +349,78 @@ internal sealed class OverlayForm : Form
         }
     }
 
+    private void TrackGameMonitor(string? gameProcessName)
+    {
+        if (_settings.Monitor != OverlayPlacement.AutoMonitor || gameProcessName is null)
+        {
+            return;
+        }
+
+        nint window = GetForegroundWindow();
+        if (window == nint.Zero
+            || GetWindowThreadProcessId(window, out int processId) == 0
+            || GetProcessName(processId) != gameProcessName)
+        {
+            return;
+        }
+
+        _gameMonitor.Observe(processId, window, Screen.FromHandle(window).DeviceName, IsBorderlessFullscreen(window));
+    }
+
+    // Büyütülmüş pencereler sayılmaz: görev çubuğu olmayan bir ekranda büyütülmüş çerçevesiz bir
+    // uygulama (ör. bir oyun mağazası) da ekranın tamamını kaplar.
+    private static bool IsBorderlessFullscreen(nint window)
+    {
+        int style = GetWindowLong(window, GwlStyle);
+        if ((style & WsCaption) == WsCaption || (style & WsMaximize) != 0 || !GetWindowRect(window, out Win32Rect rect))
+        {
+            return false;
+        }
+
+        Rectangle bounds = Screen.FromHandle(window).Bounds;
+        return rect.Left <= bounds.Left && rect.Top <= bounds.Top
+            && rect.Right >= bounds.Right && rect.Bottom >= bounds.Bottom;
+    }
+
+    // Kapanan pencerede IsWindowVisible zaten false döner. Alt-tab ile küçültülen oyun korunur.
+    private static bool StillHoldsFullscreen(nint window) =>
+        IsWindowVisible(window) && (IsIconic(window) || IsBorderlessFullscreen(window));
+
+    private static string? GetProcessName(int processId)
+    {
+        try
+        {
+            using Process process = Process.GetProcessById(processId);
+            return process.ProcessName;
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+        {
+            return null; // süreç bu arada kapanmış
+        }
+    }
+
+    private static OverlayMonitor ToMonitor(Screen screen) =>
+        new(screen.DeviceName, screen.Bounds, screen.WorkingArea, screen.Primary);
+
+    private static int GetDpi(Rectangle bounds)
+    {
+        var rect = new Win32Rect { Left = bounds.Left, Top = bounds.Top, Right = bounds.Right, Bottom = bounds.Bottom };
+        nint monitor = MonitorFromRect(ref rect, MonitorDefaultToNearest);
+        return GetDpiForMonitor(monitor, 0 /* MDT_EFFECTIVE_DPI */, out uint dpiX, out _) == 0 ? (int)dpiX : 96;
+    }
+
+    // 96 DPI'a göre tanımlı piksel ölçülerini hedef monitörün ölçeğine çevirir.
+    private int Scale(int value) => (int)Math.Round(value * _dpi / 96.0);
+
     private void RebuildLayout()
     {
         _font.Dispose();
-        _font = new Font("Segoe UI", FontSizeToPoints(_settings.FontSize), FontStyle.Bold);
-        _layoutRows = OverlayLayoutFormat.Parse(_settings.Layout);
+        // Piksel birimli font: punto birimi süreç açılışındaki sistem DPI'ına bağlı kalır, hedef
+        // monitörün ölçeğini izlemez.
+        _font = new Font("Segoe UI", FontSizeToPoints(_settings.FontSize) * _dpi / 72f, FontStyle.Bold, GraphicsUnit.Pixel);
 
         using Graphics g = CreateGraphics();
-        _lineHeight = _font.GetHeight(g) + 4f;
+        _lineHeight = _font.GetHeight(g) + Scale(4);
 
         // Pencere boyutu CANLI değerlerin metin uzunluğuna göre değil, her metriğin "en kötü
         // durum" (worst-case) örnek değerine göre hesaplanır — aksi hâlde "7%" ile "100%" arasında
@@ -290,7 +434,7 @@ internal sealed class OverlayForm : Form
                 rowWidth += g.MeasureString(GetLabel(row[i]) + ": ", _font).Width + g.MeasureString(GetWorstCaseValue(row[i]), _font).Width;
                 if (i < row.Count - 1)
                 {
-                    rowWidth += ItemGap;
+                    rowWidth += Scale(ItemGap);
                 }
             }
 
@@ -303,60 +447,28 @@ internal sealed class OverlayForm : Form
     private void RecomputeGeometry()
     {
         int rowCount = Math.Max(_layoutRows.Count, 1);
-        int width = ContentPadding * 2 + (int)Math.Ceiling(_maxRowWidth);
-        int height = ContentPadding * 2 + (int)Math.Ceiling(_lineHeight * rowCount) + RowGap * Math.Max(rowCount - 1, 0);
+        int width = Scale(ContentPadding) * 2 + (int)Math.Ceiling(_maxRowWidth);
+        int height = Scale(ContentPadding) * 2 + (int)Math.Ceiling(_lineHeight * rowCount) + Scale(RowGap) * Math.Max(rowCount - 1, 0);
         _contentSize = new Size(width, height);
         if (Size != _contentSize)
         {
             Size = _contentSize;
         }
 
-        Rectangle area = Screen.PrimaryScreen?.WorkingArea ?? new Rectangle(0, 0, 1920, 1080);
-        Point location = _settings.Corner switch
+        _targetLocation = OverlayPlacement.Locate(
+            _settings.Corner,
+            _settings.OffsetXPercent,
+            _settings.OffsetYPercent,
+            _contentSize,
+            Scale(ScreenMargin),
+            _monitor,
+            OverlayPlacement.HasRightNeighbor(_monitor, _monitors));
+        if (Location != _targetLocation)
         {
-            OverlayCorner.TopLeft => new Point(area.Left + ScreenMargin, area.Top + ScreenMargin),
-            OverlayCorner.BottomRight => new Point(area.Right - ScreenMargin - width, area.Bottom - ScreenMargin - height),
-            OverlayCorner.BottomLeft => new Point(area.Left + ScreenMargin, area.Bottom - ScreenMargin - height),
-            // Serbest modda WorkingArea DEĞİL, ekranın TAM fiziksel sınırları (Bounds) kullanılır:
-            // WorkingArea görev çubuğunu dışarıda bırakır, bu yüzden %100 bile görev çubuğu
-            // genişliği kadar erken durup kullanıcının "sağa tam gitmiyor" diye algıladığı bir boşluk
-            // bırakıyordu. Overlay zaten tıklama geçirgen (click-through) olduğundan görev çubuğunun
-            // üzerine gelmesi işlevsel bir sorun değil — kullanıcı serbest modda bilerek tam kontrolü
-            // istiyor (gerçek kullanıcı geri bildirimi).
-            OverlayCorner.Custom => CustomLocation(Screen.PrimaryScreen?.Bounds ?? area, width, height),
-            _ => new Point(area.Right - ScreenMargin - width, area.Top + ScreenMargin), // TopRight
-        };
-        if (Location != location)
-        {
-            Location = location;
+            Location = _targetLocation;
         }
 
         Render();
-    }
-
-    // OffsetXPercent/OffsetYPercent, kutunun gidebileceği TOPLAM MESAFE içindeki konumunun yüzdesidir
-    // (0 = en sola/üste, 100 = en sağa/alta) — ekranın HAM genişliğinin yüzdesi DEĞİL (bkz. aşağıdaki
-    // settings.js'teki aynı düzeltme; önizleme küçük sahnesine oranla büyük, gerçek overlay gerçek
-    // ekrana oranla küçük olduğundan ham genişliğe göre hesap ikisinde tutarsız sonuç verirdi).
-    //
-    // Sol/üst/alt kenarlar TAM ekrana yaslı (taşma yok, ilk sürümdeki gibi) — yalnızca SAĞ kenar
-    // kutunun %10'u kadar ötesine taşabiliyor (kullanıcı geri bildirimiyle birkaç kez ayarlandı:
-    // %50 → %25 → %40 → %5 → son olarak %10'da karar kılındı).
-    private Point CustomLocation(Rectangle area, int width, int height)
-    {
-        int rightOvershoot = (int)Math.Round(width * 0.10);
-        int minX = area.Left;
-        int maxX = area.Right - width + rightOvershoot;
-        int minY = area.Top;
-        int maxY = area.Bottom - height;
-
-        int travelX = Math.Max(0, maxX - minX);
-        int travelY = Math.Max(0, maxY - minY);
-        int x = minX + (int)Math.Round(travelX * _settings.OffsetXPercent / 100.0);
-        int y = minY + (int)Math.Round(travelY * _settings.OffsetYPercent / 100.0);
-        x = Math.Clamp(x, minX, maxX);
-        y = Math.Clamp(y, minY, maxY);
-        return new Point(x, y);
     }
 
     /// <summary>
@@ -406,28 +518,28 @@ internal sealed class OverlayForm : Form
                 g.Clear(Color.Transparent);
 
                 int bgAlpha = (int)Math.Round(_settings.BackgroundOpacity / 100.0 * 255);
-                using (GraphicsPath path = RoundedRect(new Rectangle(0, 0, width, height), radius: 10))
+                using (GraphicsPath path = RoundedRect(new Rectangle(0, 0, width, height), radius: Scale(10)))
                 using (var bgBrush = new SolidBrush(Color.FromArgb(bgAlpha, _settings.BackgroundColor)))
                 {
                     g.FillPath(bgBrush, path);
                 }
 
-                float y = ContentPadding;
+                float y = Scale(ContentPadding);
                 using var labelBrush = new SolidBrush(_settings.LabelColor);
                 using var valueBrush = new SolidBrush(_settings.ValueColor);
                 foreach (List<(string Label, string Value)> row in _rowTexts)
                 {
-                    float x = ContentPadding;
+                    float x = Scale(ContentPadding);
                     foreach ((string label, string value) in row)
                     {
                         string labelText = label + ": ";
                         g.DrawString(labelText, _font, labelBrush, x, y);
                         x += g.MeasureString(labelText, _font).Width;
                         g.DrawString(value, _font, valueBrush, x, y);
-                        x += g.MeasureString(value, _font).Width + ItemGap;
+                        x += g.MeasureString(value, _font).Width + Scale(ItemGap);
                     }
 
-                    y += _lineHeight + RowGap;
+                    y += _lineHeight + Scale(RowGap);
                 }
             }
 

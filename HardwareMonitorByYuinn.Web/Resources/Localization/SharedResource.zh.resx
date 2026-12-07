@@ -598,4 +598,10 @@
   <data name="PIN" xml:space="preserve"><value>PIN</value></data>
   <data name="Windows Açılışında Otomatik Başlatma" xml:space="preserve"><value>随 Windows 自动启动</value></data>
   <data name="İki tarih aralığı seçip Kalıcı Geçmiş'teki ortalamalarını yan yana karşılaştırın. Örneğin bir sürücü güncellemesinden önceki hafta ile sonraki haftayı karşılaştırabilirsiniz." xml:space="preserve"><value>选择两个日期范围，并排比较它们在持久化历史记录中的平均值。例如，您可以比较驱动更新前一周与更新后一周的数据。</value></data>
+  <data name="Ekran" xml:space="preserve"><value>显示器</value></data>
+  <data name="Birincil ekran" xml:space="preserve"><value>主显示器</value></data>
+  <data name="Oyunun olduğu ekran" xml:space="preserve"><value>游戏所在的显示器</value></data>
+  <data name="Ekran {0}" xml:space="preserve"><value>显示器 {0}</value></data>
+  <data name="birincil" xml:space="preserve"><value>主</value></data>
+  <data name="Kayıtlı ekran (bağlı değil)" xml:space="preserve"><value>已保存的显示器（未连接）</value></data>
 </root>

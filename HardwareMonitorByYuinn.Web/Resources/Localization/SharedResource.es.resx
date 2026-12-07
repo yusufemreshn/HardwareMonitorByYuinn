@@ -598,4 +598,10 @@
   <data name="PIN" xml:space="preserve"><value>PIN</value></data>
   <data name="Windows Açılışında Otomatik Başlatma" xml:space="preserve"><value>Inicio automático con Windows</value></data>
   <data name="İki tarih aralığı seçip Kalıcı Geçmiş'teki ortalamalarını yan yana karşılaştırın. Örneğin bir sürücü güncellemesinden önceki hafta ile sonraki haftayı karşılaştırabilirsiniz." xml:space="preserve"><value>Seleccione dos rangos de fechas y compare sus promedios del historial persistente uno al lado del otro. Por ejemplo, puede comparar la semana anterior a una actualización de controlador con la semana posterior.</value></data>
+  <data name="Ekran" xml:space="preserve"><value>Pantalla</value></data>
+  <data name="Birincil ekran" xml:space="preserve"><value>Pantalla principal</value></data>
+  <data name="Oyunun olduğu ekran" xml:space="preserve"><value>Pantalla del juego</value></data>
+  <data name="Ekran {0}" xml:space="preserve"><value>Pantalla {0}</value></data>
+  <data name="birincil" xml:space="preserve"><value>principal</value></data>
+  <data name="Kayıtlı ekran (bağlı değil)" xml:space="preserve"><value>Pantalla guardada (no conectada)</value></data>
 </root>

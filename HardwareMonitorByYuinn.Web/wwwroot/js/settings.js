@@ -2789,6 +2789,7 @@
         var enabledCheckbox = document.getElementById("overlay-enabled");
         var onlyDuringGameCheckbox = document.getElementById("overlay-only-during-game");
         var cornerSelect = document.getElementById("overlay-corner");
+        var monitorSelect = document.getElementById("overlay-monitor");
         var fontSizeSelect = document.getElementById("overlay-font-size");
         var backgroundOpacitySlider = document.getElementById("overlay-background-opacity");
         var backgroundColorInput = document.getElementById("overlay-background-color");
@@ -2809,6 +2810,7 @@
         var customOffsetX = 0;
         var customOffsetY = 0;
         var previewDragState = null;
+        var monitors = [];
 
         // key -> Web/Desktop/Overlay/OverlaySettings.cs'teki OverlayMetricKey üyesinin tam adı ve
         // OverlayForm.GetLabel/GetWorstCaseValue ile eşleşen etiket/örnek değer (bkz. o dosya).
@@ -3059,9 +3061,19 @@
         // olduğundan, ham genişliğe göre hesaplanan bir yüzde iki bağlamda tutarsız sonuç verirdi:
         // önizlemede "sona kadar" sürüklemek gerçek ekranda sağ kenara hiç yaklaşmazdı.
         // X eksenindeki [min,max] konum aralığı: sol kenar TAM yaslı (taşma yok), sağ kenar kutunun
-        // %10'u kadar ötesine taşabiliyor (OverlayForm.CustomLocation ile birebir aynı formül/oran).
+        // %10'u kadar ötesine taşabiliyor; seçili ekranın sağında bitişik monitör varsa taşma yok
+        // (OverlayPlacement.CustomLocation ile aynı formül/oran).
+        function hasRightNeighbor() {
+            var value = monitorSelect ? monitorSelect.value : "";
+            // "Birincil" ve "oyunun ekranı" (hangisi olacağı burada bilinemez) için birincil ekran esas alınır;
+            // bağlı olmayan kayıtlı ekran için sunucu zaten hasRightNeighbor=false döner.
+            var selected = monitors.filter(function (m) { return m.id === value; })[0]
+                || monitors.filter(function (m) { return m.primary; })[0];
+            return !!selected && selected.hasRightNeighbor;
+        }
+
         function xBounds(stageSize, boxSize) {
-            var rightOvershoot = boxSize * 0.10;
+            var rightOvershoot = hasRightNeighbor() ? 0 : boxSize * 0.10;
             return { min: 0, max: Math.max(0, stageSize - boxSize + rightOvershoot) };
         }
 
@@ -3155,7 +3167,7 @@
         previewBox.addEventListener("pointerup", endPreviewDrag);
         previewBox.addEventListener("pointercancel", endPreviewDrag);
 
-        [cornerSelect, fontSizeSelect, backgroundOpacitySlider, backgroundColorInput, labelColorInput, valueColorInput]
+        [monitorSelect, cornerSelect, fontSizeSelect, backgroundOpacitySlider, backgroundColorInput, labelColorInput, valueColorInput]
             .forEach(function (el) {
                 if (el) {
                     el.addEventListener("input", renderPreview);
@@ -3173,6 +3185,14 @@
             enabledCheckbox.checked = !!status.enabled;
             if (onlyDuringGameCheckbox) onlyDuringGameCheckbox.checked = !!status.onlyShowDuringGame;
             if (cornerSelect) cornerSelect.value = status.corner;
+            if (monitorSelect) {
+                // İlk iki seçenek (birincil / oyunun ekranı) sayfada hazır; bağlı monitörler sunucudan gelir.
+                monitors = status.monitors || [];
+                monitors.forEach(function (monitor) {
+                    monitorSelect.add(new Option(monitor.label, monitor.id));
+                });
+                monitorSelect.value = status.monitor || "";
+            }
             if (fontSizeSelect) fontSizeSelect.value = status.fontSize;
             if (backgroundOpacitySlider) backgroundOpacitySlider.value = status.backgroundOpacity;
             if (backgroundColorInput) backgroundColorInput.value = status.backgroundColor;
@@ -3199,6 +3219,7 @@
             body.set("onlyShowDuringGame", (onlyDuringGameCheckbox && onlyDuringGameCheckbox.checked) ? "true" : "false");
             body.set("layout", readLayoutFromDom());
             body.set("corner", cornerSelect ? cornerSelect.value : "TopRight");
+            body.set("monitor", monitorSelect ? monitorSelect.value : "");
             body.set("offsetX", String(customOffsetX));
             body.set("offsetY", String(customOffsetY));
             body.set("fontSize", fontSizeSelect ? fontSizeSelect.value : "Medium");

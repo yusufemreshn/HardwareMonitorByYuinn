@@ -132,7 +132,8 @@ internal sealed record OverlaySettings(
     Color BackgroundColor,
     int BackgroundOpacity,
     Color LabelColor,
-    Color ValueColor)
+    Color ValueColor,
+    string Monitor)
 {
     internal static OverlaySettings Default { get; } = new(
         Enabled: false,
@@ -145,5 +146,6 @@ internal sealed record OverlaySettings(
         BackgroundColor: ColorTranslator.FromHtml("#10121A"),
         BackgroundOpacity: 80,
         LabelColor: ColorTranslator.FromHtml("#AAB4C3"),
-        ValueColor: Color.White);
+        ValueColor: Color.White,
+        Monitor: OverlayPlacement.PrimaryMonitor);
 }

@@ -45,6 +45,8 @@ are distributed unmodified, in compiled form (see `LICENSES.txt`).
 - Game profiles: automatic detection by process name, per-game panel layout, and
   automatic snapshots
 - FPS tracking (via ETW), 1% / 0.1% low, and frame time graph
+- In-game overlay (Ctrl+Alt+O) with selectable values, colors and position, on
+  the primary display, a chosen display, or the display running the game
 - Heatmap and per-game history comparison
 - SMART disk health, system event timeline (Windows Event Log), basic
   anomaly/memory-leak detection
@@ -170,6 +172,8 @@ değiştirilmeden, derlenmiş haliyle dağıtılır (bkz. `LICENSES.txt`).
 - Oyun profilleri: işlem adına göre otomatik algılama, oyuna özel panel düzeni ve
   otomatik anlık görüntü
 - FPS takibi (ETW üzerinden), %1 / %0.1 low ve kare süresi grafiği
+- Değerleri, renkleri ve konumu seçilebilen oyun içi izleme paneli (Ctrl+Alt+O);
+  birincil ekranda, seçilen bir monitörde ya da oyunun olduğu ekranda gösterilir
 - Isı haritası ve oyun bazlı geçmiş karşılaştırma
 - SMART disk sağlığı, sistem olayı zaman çizelgesi (Windows Event Log), basit
   anomali/bellek sızıntısı tespiti
