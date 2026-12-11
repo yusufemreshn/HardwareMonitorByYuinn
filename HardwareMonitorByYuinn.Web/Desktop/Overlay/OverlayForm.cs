@@ -620,7 +620,7 @@ internal sealed class OverlayForm : Form
         OverlayMetricKey.GpuVram => "24.0/24.0 GB",
         OverlayMetricKey.RamUsedGb => "128.0/128.0 GB",
         OverlayMetricKey.FrameTime => "999.9 ms",
-        OverlayMetricKey.NetDown or OverlayMetricKey.NetUp => "9999 Mbps",
+        OverlayMetricKey.NetDown or OverlayMetricKey.NetUp => "9999.9 Mbps",
         _ => "100%",
     };
 
@@ -660,7 +660,7 @@ internal sealed class OverlayForm : Form
 
     // byte/sn -> Mbps: *8 (bit'e çevir) / 1_000_000 (mega).
     private static string FormatMbps(double? bytesPerSec) =>
-        bytesPerSec.HasValue ? $"{bytesPerSec.Value * 8 / 1_000_000:0} Mbps" : "—";
+        bytesPerSec.HasValue ? $"{bytesPerSec.Value * 8 / 1_000_000:0.0} Mbps" : "—";
 
     private static float FontSizeToPoints(OverlayFontSize size) => size switch
     {

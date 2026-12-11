@@ -2824,7 +2824,7 @@
             CpuUsage: "42%", CpuTemp: "61°C", GpuUsage: "77%", GpuTemp: "68°C", Ram: "54%", Fps: "144",
             CpuClock: "4200 MHz", CpuPower: "65 W", GpuClock: "2450 MHz", GpuHotSpot: "74°C", GpuPower: "210 W",
             GpuVram: "6.2/8.0 GB", RamUsedGb: "12.1/32.0 GB", FpsLow1: "118", FpsLow01: "96",
-            FrameTime: "6.9 ms", NetDown: "85 Mbps", NetUp: "12 Mbps"
+            FrameTime: "6.9 ms", NetDown: "85.3 Mbps", NetUp: "0.1 Mbps"
         };
         var ALL_KEYS = Object.keys(METRIC_LABELS);
         var FONT_SIZE_PX = { Small: "12px", Medium: "14px", Large: "17px" };
