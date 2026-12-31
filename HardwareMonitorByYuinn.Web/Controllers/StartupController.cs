@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Xml.Linq;
+using HardwareMonitorByYuinn.Web.Startup;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Win32;
 
@@ -15,9 +16,9 @@ namespace HardwareMonitorByYuinn.Web.Controllers;
 /// (/SC ONLOGON) tetikleyicisi ise admin-manifestolu uygulamalar için desteklenen tek otomatik
 /// başlatma yöntemi.
 /// </summary>
-public sealed class StartupController : Controller
+public sealed class StartupController(ILogger<StartupController> logger) : Controller
 {
-    private const string TaskName = "HardwareMonitorByYuinn";
+    private const string TaskName = StartupTaskSettings.TaskName;
     private static readonly XNamespace TaskNs = "http://schemas.microsoft.com/windows/2004/02/mit/task";
 
     // Program.cs bu bayrağı args'ta arayıp ShellForm'a "başlarken gizli aç" olarak iletir. Bu tercih
@@ -78,6 +79,17 @@ public sealed class StartupController : Controller
             if (exitCode != 0)
             {
                 return StatusCode(500, new { success = false, error = output });
+            }
+
+            try
+            {
+                StartupTaskSettings.EnsureUnrestricted();
+            }
+            catch (Exception ex)
+            {
+                // Görev kuruldu, otomatik başlatma çalışır; kısıtlamaları StartupTaskRepairService bir
+                // sonraki açılışta yeniden kaldırmayı dener.
+                logger.LogWarning(ex, "Otomatik başlatma görevinin pil ve süre kısıtlamaları kaldırılamadı");
             }
         }
         else
